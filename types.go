@@ -633,7 +633,8 @@ type GatewayRoute struct {
 	BackendType string `json:"backend_type,omitempty"`
 	// StripPrefix removes PathPrefix from the request path before forwarding.
 	StripPrefix bool `json:"strip_prefix"`
-	// Priority orders overlapping prefixes; a lower value is matched first.
+	// Priority is stored with the route. It does not decide which route matches:
+	// the longest matching prefix always wins.
 	Priority int `json:"priority"`
 	// Blocked is why an external route isn't serving, and empty when it is:
 	// one of the GatewayRouteBlocked values. Set when the route is read back
