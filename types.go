@@ -640,7 +640,25 @@ type GatewayRoute struct {
 	// one of the GatewayRouteBlocked values. Set when the route is read back
 	// with the service.
 	Blocked string `json:"blocked,omitempty"`
+	// ZeroDataToken is how the route treats #Zerodata tokens: one of the
+	// ZeroDataToken values. Empty from an API that predates tokens, which
+	// means off.
+	ZeroDataToken string `json:"zerodata_token,omitempty"`
 }
+
+// How a gateway route treats the #Zerodata tokens a backend signs for its
+// users, as GatewayRoute.ZeroDataToken. See ZeroDataTokenSigner.
+const (
+	// ZeroDataTokenOff checks nothing.
+	ZeroDataTokenOff = "off"
+	// ZeroDataTokenOptional counts the data of each user with a valid token,
+	// and lets every request through.
+	ZeroDataTokenOptional = "optional"
+	// ZeroDataTokenRequired also refuses a zero-rated request without a valid
+	// token, with a 401 (see ZeroDataTokenRefusal). Requests users pay for go
+	// through.
+	ZeroDataTokenRequired = "required"
+)
 
 // Why an external gateway route isn't serving, as GatewayRoute.Blocked.
 const (
@@ -676,6 +694,10 @@ type GatewayRouteInput struct {
 	ExternalURL string `json:"external_url,omitempty"`
 	StripPrefix bool   `json:"strip_prefix"`
 	Priority    int    `json:"priority"`
+	// ZeroDataToken is one of the ZeroDataToken values. Left empty, a new
+	// route is off and an updated one keeps its setting. Optional and required
+	// need the workspace to have a signing key (see WorkspaceClient.ZeroDataKeys).
+	ZeroDataToken string `json:"zerodata_token,omitempty"`
 }
 
 // IPsecGatewayConfig holds configuration for a site-to-site VPN gateway. The
