@@ -16,7 +16,7 @@ import (
 
 // #Zerodata tokens tell an HTTP gateway which of your users each request is
 // from. Your backend signs a short-lived token for each signed-in user with one
-// of the workspace's signing keys (ZeroDataTokenSigner does it in Go), and your
+// of the gateway's signing keys (ZeroDataTokenSigner does it in Go), and your
 // app sends it on every request to the gateway. A route whose ZeroDataToken is
 // optional or required then counts each user's data (ServicesClient.ZeroDataUsers),
 // and a required route refuses zero-rated requests without a valid token.
@@ -31,7 +31,7 @@ const (
 	MaxZeroDataTokenLifetime = 24 * time.Hour
 	// MaxZeroDataUserRef is the longest sub the edge accepts, in bytes.
 	MaxZeroDataUserRef = 128
-	// MaxZeroDataSigningKeys is how many active keys a workspace may have.
+	// MaxZeroDataSigningKeys is how many active keys a gateway may have.
 	MaxZeroDataSigningKeys = 5
 )
 
@@ -49,9 +49,9 @@ type ZeroDataTokenRefusal struct {
 
 // ── signing keys ──────────────────────────────────────────────────────────────
 
-// ZeroDataSigningKey is one of a workspace's Ed25519 keys for signing
-// #Zerodata tokens. The platform generates the pair and keeps only the public
-// key.
+// ZeroDataSigningKey is one of an HTTP gateway's Ed25519 keys for signing
+// #Zerodata tokens. A key signs for its own gateway only. The platform
+// generates the pair and keeps only the public key.
 type ZeroDataSigningKey struct {
 	// Kid is the key's ID, which a token names in its header.
 	Kid  string `json:"kid"`
@@ -69,23 +69,23 @@ type ZeroDataSigningKey struct {
 	PrivateKey string `json:"private_key,omitempty"`
 }
 
-// ZeroDataKeys returns the client for the workspace's #Zerodata signing keys.
-func (w *WorkspaceClient) ZeroDataKeys() *ZeroDataKeysClient {
-	return &ZeroDataKeysClient{client: w.client, workspace: w.slug}
+// ZeroDataKeys returns the client for an HTTP gateway's #Zerodata signing
+// keys.
+func (s *ServicesClient) ZeroDataKeys(gatewaySlug string) *ZeroDataKeysClient {
+	return &ZeroDataKeysClient{client: s.client, path: s.svcPath(gatewaySlug) + "/zerodata/keys"}
 }
 
-// ZeroDataKeysClient manages a workspace's #Zerodata signing keys. Listing is
-// open to every workspace member; creating and revoking need the owner role.
+// ZeroDataKeysClient manages an HTTP gateway's #Zerodata signing keys.
+// Listing is open to every workspace member; creating and revoking need the
+// owner or developer role.
 type ZeroDataKeysClient struct {
-	client    *Client
-	workspace string
+	client *Client
+	path   string
 }
 
-func (k *ZeroDataKeysClient) base() string {
-	return fmt.Sprintf("/v1/workspaces/%s/zerodata/keys", k.workspace)
-}
+func (k *ZeroDataKeysClient) base() string { return k.path }
 
-// List returns the workspace's active keys, without their private keys.
+// List returns the gateway's active keys, without their private keys.
 func (k *ZeroDataKeysClient) List(ctx context.Context) ([]ZeroDataSigningKey, error) {
 	var out struct {
 		Keys []ZeroDataSigningKey `json:"keys"`
@@ -98,7 +98,7 @@ func (k *ZeroDataKeysClient) List(ctx context.Context) ([]ZeroDataSigningKey, er
 
 // Create generates a key pair named name (at most 64 characters; it may be
 // empty). The result's PrivateKey is the only copy: store it in your backend's
-// secrets. A workspace may have MaxZeroDataSigningKeys active keys.
+// secrets. A gateway may have MaxZeroDataSigningKeys active keys.
 func (k *ZeroDataKeysClient) Create(ctx context.Context, name string) (*ZeroDataSigningKey, error) {
 	var key ZeroDataSigningKey
 	if err := k.client.post(ctx, k.base(), map[string]string{"name": name}, &key); err != nil {
@@ -224,9 +224,9 @@ func (s *ServicesClient) ZeroDataUserUsage(ctx context.Context, svcSlug, userRef
 
 // ── signing ───────────────────────────────────────────────────────────────────
 
-// ZeroDataTokenSigner signs #Zerodata tokens with a workspace signing key. It
-// works offline: run it in your backend, never in your app, which would give
-// the private key away.
+// ZeroDataTokenSigner signs #Zerodata tokens with one of a gateway's signing
+// keys. The tokens work on that gateway only. It works offline: run it in
+// your backend, never in your app, which would give the private key away.
 type ZeroDataTokenSigner struct {
 	kid string
 	key ed25519.PrivateKey
@@ -254,14 +254,12 @@ func NewZeroDataTokenSigner(kid string, privateKeyPEM []byte) (*ZeroDataTokenSig
 	return &ZeroDataTokenSigner{kid: kid, key: key, now: time.Now}, nil
 }
 
-// Sign returns a token for the user userRef on the HTTP gateway gatewaySlug,
-// valid for ttl (at most MaxZeroDataTokenLifetime). userRef is your own ID for
-// the user, at most MaxZeroDataUserRef bytes; it is stored with their usage,
-// so don't use a phone number or an email address.
-func (s *ZeroDataTokenSigner) Sign(gatewaySlug, userRef string, ttl time.Duration) (string, error) {
+// Sign returns a token for the user userRef, valid for ttl (at most
+// MaxZeroDataTokenLifetime) on the gateway the key belongs to. userRef is
+// your own ID for the user, at most MaxZeroDataUserRef bytes; it is stored
+// with their usage, so don't use a phone number or an email address.
+func (s *ZeroDataTokenSigner) Sign(userRef string, ttl time.Duration) (string, error) {
 	switch {
-	case gatewaySlug == "":
-		return "", errors.New("gateway slug is required")
 	case userRef == "" || len(userRef) > MaxZeroDataUserRef:
 		return "", fmt.Errorf("user ref must be 1 to %d bytes", MaxZeroDataUserRef)
 	case ttl <= 0 || ttl > MaxZeroDataTokenLifetime:
@@ -271,7 +269,6 @@ func (s *ZeroDataTokenSigner) Sign(gatewaySlug, userRef string, ttl time.Duratio
 	header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "typ": "JWT", "kid": s.kid})
 	claims, _ := json.Marshal(map[string]any{
 		"sub": userRef,
-		"gw":  gatewaySlug,
 		"iat": now.Unix(),
 		"exp": now.Add(ttl).Unix(),
 	})

@@ -696,7 +696,7 @@ type GatewayRouteInput struct {
 	Priority    int    `json:"priority"`
 	// ZeroDataToken is one of the ZeroDataToken values. Left empty, a new
 	// route is off and an updated one keeps its setting. Optional and required
-	// need the workspace to have a signing key (see WorkspaceClient.ZeroDataKeys).
+	// need the gateway to have a signing key (see ServicesClient.ZeroDataKeys).
 	ZeroDataToken string `json:"zerodata_token,omitempty"`
 }
 

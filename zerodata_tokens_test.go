@@ -23,12 +23,12 @@ func TestZeroDataKeysAndUsage(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		bodies = append(bodies, string(b))
 		switch r.Method + " " + r.URL.Path {
-		case "GET /v1/workspaces/ws/zerodata/keys":
+		case "GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys":
 			_, _ = io.WriteString(w, `{"keys": [{"kid": "zdk_a", "name": "prod", "alg": "EdDSA", "public_key": "abc", "created_at": "2026-12-09T10:00:00Z"}]}`)
-		case "POST /v1/workspaces/ws/zerodata/keys":
+		case "POST /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"kid": "zdk_b", "name": "prod", "alg": "EdDSA", "public_key": "abc", "private_key": "-----BEGIN PRIVATE KEY-----"}`)
-		case "DELETE /v1/workspaces/ws/zerodata/keys/zdk_b":
+		case "DELETE /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys/zdk_b":
 			_, _ = io.WriteString(w, `{"success": true}`)
 		case "GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/users":
 			_, _ = io.WriteString(w, `{"from": "2026-12-01", "to": "2026-12-09", "total": 3, "users": [{"user_ref": "u1", "zero_rated_bytes": 10}]}`)
@@ -43,7 +43,8 @@ func TestZeroDataKeysAndUsage(t *testing.T) {
 	defer server.Close()
 	ctx := context.Background()
 	client := NewClient(WithBaseURL(server.URL))
-	keys := client.Workspace("ws").ZeroDataKeys()
+	services := client.Workspace("ws").Project("p").Env("prod").Services()
+	keys := services.ZeroDataKeys("gw")
 
 	list, err := keys.List(ctx)
 	if err != nil || len(list) != 1 || list[0].Kid != "zdk_a" || list[0].Algorithm != "EdDSA" {
@@ -57,7 +58,6 @@ func TestZeroDataKeysAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	services := client.Workspace("ws").Project("p").Env("prod").Services()
 	users, err := services.ZeroDataUsers(ctx, "gw", ZeroDataUsageRange{From: "2026-12-01", To: "2026-12-09"}, 10)
 	if err != nil || users.Total != 3 || users.Users[0].UserRef != "u1" {
 		t.Fatalf("users = %+v, %v", users, err)
@@ -78,9 +78,9 @@ func TestZeroDataKeysAndUsage(t *testing.T) {
 	}
 
 	want := []string{
-		"GET /v1/workspaces/ws/zerodata/keys",
-		"POST /v1/workspaces/ws/zerodata/keys",
-		"DELETE /v1/workspaces/ws/zerodata/keys/zdk_b",
+		"GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys",
+		"POST /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys",
+		"DELETE /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/keys/zdk_b",
 		"GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/users?from=2026-12-01&limit=10&to=2026-12-09",
 		"GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/users",
 		"GET /v1/workspaces/ws/projects/p/envs/prod/svcs/gw/zerodata/usage?user_ref=u%2F1",
@@ -111,7 +111,7 @@ func TestZeroDataTokenSigner(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 	signer.now = func() time.Time { return now }
-	token, err := signer.Sign("gw-1", "user-42", time.Hour)
+	token, err := signer.Sign("user-42", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,21 +132,20 @@ func TestZeroDataTokenSigner(t *testing.T) {
 	if header["alg"] != "EdDSA" || header["kid"] != "zdk_a" {
 		t.Fatalf("header = %v", header)
 	}
-	if claims["sub"] != "user-42" || claims["gw"] != "gw-1" || claims["iat"] != float64(1_800_000_000) || claims["exp"] != float64(1_800_003_600) {
+	if _, hasGw := claims["gw"]; hasGw || claims["sub"] != "user-42" || claims["iat"] != float64(1_800_000_000) || claims["exp"] != float64(1_800_003_600) {
 		t.Fatalf("claims = %v", claims)
 	}
 
 	for _, bad := range []struct {
-		gw, sub string
-		ttl     time.Duration
+		sub string
+		ttl time.Duration
 	}{
-		{"", "u", time.Hour},
-		{"gw", "", time.Hour},
-		{"gw", strings.Repeat("u", 129), time.Hour},
-		{"gw", "u", 0},
-		{"gw", "u", 25 * time.Hour},
+		{"", time.Hour},
+		{strings.Repeat("u", 129), time.Hour},
+		{"u", 0},
+		{"u", 25 * time.Hour},
 	} {
-		if _, err := signer.Sign(bad.gw, bad.sub, bad.ttl); err == nil {
+		if _, err := signer.Sign(bad.sub, bad.ttl); err == nil {
 			t.Errorf("signed %+v", bad)
 		}
 	}
