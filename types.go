@@ -612,34 +612,92 @@ type HTTPGatewayConfig struct {
 	Routes []GatewayRoute `json:"routes,omitempty"`
 }
 
-// GatewayRoute forwards requests matching a path prefix to a backend service in
-// the same environment. The backend may be a static site, whose files are then
-// served on the gateway's hostnames: a frontend and its API on one origin.
+// GatewayRoute forwards requests matching a path prefix to a service in the
+// gateway's environment (BackendSlug) or to a server outside the platform
+// (ExternalURL), never both.
 type GatewayRoute struct {
 	Slug       string `json:"slug"`
 	PathPrefix string `json:"path_prefix"`
-	// BackendSlug is the slug of the target service in the same environment.
+	// BackendSlug is the slug of the target service in the same environment,
+	// empty for an external route.
 	BackendSlug string `json:"backend_slug"`
-	// BackendPort is 0 for a static site, which has no port.
+	// BackendPort is 0 for a static site, which has no port. For an external
+	// route it is the port in ExternalURL.
 	BackendPort uint `json:"backend_port"`
+	// ExternalURL is the server outside the platform the route forwards to,
+	// such as "https://api.example.com" or "http://203.0.113.10:8080".
+	ExternalURL string `json:"external_url,omitempty"`
 	// BackendType is the target service's type, such as "static_site". Empty
-	// when no service in the environment has BackendSlug.
+	// for an external route, or when no service in the environment has
+	// BackendSlug.
 	BackendType string `json:"backend_type,omitempty"`
 	// StripPrefix removes PathPrefix from the request path before forwarding.
 	StripPrefix bool `json:"strip_prefix"`
-	// Priority orders overlapping prefixes; higher wins.
+	// Priority is stored with the route. It does not decide which route matches:
+	// the longest matching prefix always wins.
 	Priority int `json:"priority"`
+	// Blocked is why an external route isn't serving, and empty when it is:
+	// one of the GatewayRouteBlocked values. Set when the route is read back
+	// with the service.
+	Blocked string `json:"blocked,omitempty"`
+	// ZeroDataToken is how the route treats #Zerodata tokens: one of the
+	// ZeroDataToken values. Empty from an API that predates tokens, which
+	// means off.
+	ZeroDataToken string `json:"zerodata_token,omitempty"`
 }
 
+// How a gateway route treats the #Zerodata tokens a backend signs for its
+// users, as GatewayRoute.ZeroDataToken. See ZeroDataTokenSigner.
+const (
+	// ZeroDataTokenOff checks nothing.
+	ZeroDataTokenOff = "off"
+	// ZeroDataTokenOptional counts the data of each user with a valid token,
+	// and lets every request through.
+	ZeroDataTokenOptional = "optional"
+	// ZeroDataTokenRequired also refuses a zero-rated request without a valid
+	// token, with a 401 (see ZeroDataTokenRefusal). Requests users pay for go
+	// through.
+	ZeroDataTokenRequired = "required"
+)
+
+// Why an external gateway route isn't serving, as GatewayRoute.Blocked.
+const (
+	// GatewayRouteBlockedLoops: the server's address leads back to our edge,
+	// so requests would come straight back to the gateway.
+	GatewayRouteBlockedLoops = "loops"
+	// GatewayRouteBlockedNotPublic: the server is at a private address.
+	GatewayRouteBlockedNotPublic = "not_public"
+	// GatewayRouteBlockedUnresolved: the server's hostname doesn't resolve.
+	GatewayRouteBlockedUnresolved = "unresolved"
+	// GatewayRouteBlockedError: a fault on the platform's side.
+	GatewayRouteBlockedError = "error"
+)
+
 // GatewayRouteInput is the request body for creating or updating a route.
+// Set BackendSlug or ExternalURL, not both.
+//
 // BackendSlug must name a service in the gateway's environment. BackendPort is
-// required unless that service is a static site; a gateway serves at most one.
+// required for it unless that service is a static site; a gateway serves at
+// most one.
+//
+// ExternalURL is a server outside the platform: https:// or http://, a public
+// IP address or hostname, and an optional port, with no path. Requests reach
+// it with the visitor's Host unchanged, so it sees the gateway's own domain.
+// Over https:// that domain is also the SNI, and the server's certificate
+// must be valid for it, as when the domain points straight at the server.
+// Hostnames that lead back to the platform, and blocked domains such as video
+// and social platforms, are refused.
 type GatewayRouteInput struct {
 	PathPrefix  string `json:"path_prefix"`
-	BackendSlug string `json:"backend_slug"`
-	BackendPort uint   `json:"backend_port"`
+	BackendSlug string `json:"backend_slug,omitempty"`
+	BackendPort uint   `json:"backend_port,omitempty"`
+	ExternalURL string `json:"external_url,omitempty"`
 	StripPrefix bool   `json:"strip_prefix"`
 	Priority    int    `json:"priority"`
+	// ZeroDataToken is one of the ZeroDataToken values. Left empty, a new
+	// route is off and an updated one keeps its setting. Optional and required
+	// need the gateway to have a signing key (see ServicesClient.ZeroDataKeys).
+	ZeroDataToken string `json:"zerodata_token,omitempty"`
 }
 
 // IPsecGatewayConfig holds configuration for a site-to-site VPN gateway. The
