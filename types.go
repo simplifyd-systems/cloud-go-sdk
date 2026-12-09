@@ -662,10 +662,12 @@ const (
 // most one.
 //
 // ExternalURL is a server outside the platform: https:// or http://, a public
-// IP address or hostname, and an optional port, with no path. The gateway
-// speaks HTTPS to an https:// server and checks its certificate. Hostnames
-// that lead back to the platform, and blocked domains such as video and
-// social platforms, are refused.
+// IP address or hostname, and an optional port, with no path. Requests reach
+// it with the visitor's Host unchanged, so it sees the gateway's own domain.
+// Over https:// that domain is also the SNI, and the server's certificate
+// must be valid for it, as when the domain points straight at the server.
+// Hostnames that lead back to the platform, and blocked domains such as video
+// and social platforms, are refused.
 type GatewayRouteInput struct {
 	PathPrefix  string `json:"path_prefix"`
 	BackendSlug string `json:"backend_slug,omitempty"`
