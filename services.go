@@ -341,6 +341,40 @@ func (s *ServicesClient) CheckDomainVerification(ctx context.Context, svcSlug, d
 	return &v, nil
 }
 
+// SetDomainZeroData turns #Zerodata on or off for one of a service's custom
+// domains, leaving the others as they are. Your own DNS record doesn't change.
+func (s *ServicesClient) SetDomainZeroData(ctx context.Context, svcSlug, domain string, enabled bool) (*DomainVerification, error) {
+	in := struct {
+		Domain  string `json:"domain"`
+		Enabled bool   `json:"enabled"`
+	}{domain, enabled}
+	var v DomainVerification
+	if err := s.client.put(ctx, s.svcPath(svcSlug)+"/domains/zerodata", in, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// RequestCertificateTXT is for moving a verified domain without downtime when
+// its DNS can't hold the CNAME in DomainVerification.ACME. The certificate is
+// proven by a TXT record you publish instead, for the next 24 hours: the
+// result's ACME.TXT names it. Its value can take a minute to appear, so call
+// CheckDomainVerification until RecordValue is set.
+func (s *ServicesClient) RequestCertificateTXT(ctx context.Context, svcSlug, domain string) (*DomainVerification, error) {
+	var v DomainVerification
+	if err := s.client.post(ctx, s.svcPath(svcSlug)+"/domains/acme-txt", CheckDomainVerificationInput{Domain: domain}, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// SetGPUs sets how many GPUs each replica of a Docker service has; 0 removes
+// them. The workspace needs a GPU limit, which Simplifyd support sets. It takes
+// effect on the next deploy.
+func (s *ServicesClient) SetGPUs(ctx context.Context, svcSlug string, gpus uint) (*Service, error) {
+	return s.Update(ctx, svcSlug, UpdateServiceInput{Action: "gpus", GPUs: &gpus})
+}
+
 // ── deployments ───────────────────────────────────────────────────────────────
 
 // Deploy creates a new deployment (first deploy or deploy after config changes).

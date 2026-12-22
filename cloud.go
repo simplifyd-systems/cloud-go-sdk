@@ -59,7 +59,8 @@ type Client struct {
 type Option func(*Client)
 
 // WithToken sets the authentication token.
-// Accepts both JWT bearer tokens (from Login) and project tokens (sk_proj_*).
+// Accepts JWT bearer tokens (from Login), project tokens (sk_proj_*) and
+// workspace tokens (sk_ws_*).
 func WithToken(token string) Option {
 	return func(c *Client) { c.token = token }
 }
@@ -198,9 +199,10 @@ func (c *Client) Me(ctx context.Context) (*User, error) {
 // time, and optionally to a single environment. Callers can use this to avoid
 // asking the user to restate coordinates the token already pins.
 type TokenScope struct {
-	// Kind is "user", "project_token", or "oauth".
+	// Kind is "user", "project_token", "workspace_token", or "oauth".
 	Kind string `json:"kind"`
-	// Workspace, Project and Env are slugs, populated only for project tokens.
+	// Workspace is set for project and workspace tokens; Project and Env only
+	// for project tokens. All are slugs.
 	// Env is empty when the token is project-scoped rather than env-scoped.
 	Workspace     string `json:"workspace"`
 	WorkspaceName string `json:"workspace_name"`

@@ -16,7 +16,7 @@ type ServiceZeroData struct {
 	// Domains are the service's custom domains.
 	Domains []ServiceZeroDataDomain `json:"domains"`
 	// Headers is whether an HTTP gateway tells its servers which requests
-	// arrived zero-rated, with X-ZeroData-Zero-Rated and X-ZeroData-Carrier.
+	// arrived zero-rated, with X-Zerodata-Traffic and X-Zerodata-Carrier.
 	// Nil for every other kind of service.
 	Headers *bool `json:"headers,omitempty"`
 }
@@ -34,12 +34,17 @@ type ServiceZeroDataDomain struct {
 // request can't be classified both are left out, so treat a missing header as
 // unknown.
 const (
-	// ZeroDataZeroRatedHeader is "true" when the visitor's mobile network
+	// ZeroDataTrafficHeader is "true" when the visitor's mobile network
 	// didn't charge them for the request, and "false" otherwise.
-	ZeroDataZeroRatedHeader = "X-ZeroData-Zero-Rated"
+	ZeroDataTrafficHeader = "X-Zerodata-Traffic"
 	// ZeroDataCarrierHeader is the visitor's mobile network, such as
 	// "mtn_nigeria", or "default" for any other network.
-	ZeroDataCarrierHeader = "X-ZeroData-Carrier"
+	ZeroDataCarrierHeader = "X-Zerodata-Carrier"
+	// ZeroDataZeroRatedHeader is ZeroDataTrafficHeader. Gateways no longer
+	// send the X-ZeroData-Zero-Rated header it once named.
+	//
+	// Deprecated: use ZeroDataTrafficHeader.
+	ZeroDataZeroRatedHeader = ZeroDataTrafficHeader
 )
 
 type setZeroDataInput struct {
@@ -67,7 +72,7 @@ func (s *ServicesClient) SetZeroData(ctx context.Context, svcSlug string, enable
 }
 
 // SetZeroDataHeaders switches whether an HTTP gateway adds
-// X-ZeroData-Zero-Rated and X-ZeroData-Carrier to every request it forwards,
+// X-Zerodata-Traffic and X-Zerodata-Carrier to every request it forwards,
 // so its servers can count and limit each user's free data. It takes effect
 // without a deploy. The result's Headers holds the new setting.
 func (s *ServicesClient) SetZeroDataHeaders(ctx context.Context, svcSlug string, enabled bool) (*ServiceZeroData, error) {
