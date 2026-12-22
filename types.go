@@ -241,6 +241,9 @@ const (
 	// private network. With VMImageDesktop it boots to a desktop that an AI
 	// agent can drive through Services().Computer(slug).
 	ServiceTypeVM ServiceType = "vm"
+	// ServiceTypeCalls is a Realtime Communication service, for voice and
+	// video calls. See ServicesClient.Calls.
+	ServiceTypeCalls ServiceType = "calls"
 )
 
 // VM images. VMImageDesktop is the one with a screen: it boots signed in to
@@ -267,11 +270,13 @@ const (
 
 // Service is a deployable unit running inside an environment.
 type Service struct {
-	Slug     string        `json:"slug"`
-	Name     string        `json:"name"`
-	Type     ServiceType   `json:"type"`
-	VCPUs    uint          `json:"vcpus"`
-	Memory   uint          `json:"memory"` // MiB
+	Slug   string      `json:"slug"`
+	Name   string      `json:"name"`
+	Type   ServiceType `json:"type"`
+	VCPUs  uint        `json:"vcpus"`
+	Memory uint        `json:"memory"` // MiB
+	// GPUs is how many each replica has. Docker services only.
+	GPUs     uint          `json:"gpus"`
 	Replicas uint          `json:"replicas"`
 	Region   string        `json:"region"`
 	Status   ServiceStatus `json:"status"`
@@ -284,6 +289,9 @@ type Service struct {
 	HTTPGateway  *HTTPGatewayConfig  `json:"http_gateway_svc,omitempty"`
 	IPsecGateway *IPsecGatewayConfig `json:"ipsec_gateway_svc,omitempty"`
 	Email        *EmailConfig        `json:"email_svc,omitempty"`
+	// Calls is set on every service the API returns, so check Type is
+	// ServiceTypeCalls before using it.
+	Calls *CallsConfig `json:"calls_svc,omitempty"`
 	// S3Bucket is the bucket's configuration. The API sends the object for
 	// every service, so check Type is ServiceTypeS3Bucket before using it.
 	S3Bucket *S3Bucket `json:"s3_bucket_svc,omitempty"`
@@ -834,6 +842,9 @@ type CreateServiceInput struct {
 	// Email creates an email service. It takes only a name; sending domains
 	// are added once it exists, with Services().Email(slug).AddDomain.
 	Email *EmailInput `json:"email_svc,omitempty"`
+	// Calls creates a Realtime Communication service. It takes only a name;
+	// its key is made with it.
+	Calls *CallsInput `json:"calls_svc,omitempty"`
 	// VM creates a virtual machine. Use VMImageDesktop for a machine an AI
 	// agent can use as its computer.
 	VM *VMInput `json:"kubevirt_vm_svc,omitempty"`
@@ -849,6 +860,9 @@ type VMInput struct {
 	// SSHAuthorizedKeys are installed for the image's default user: 1 to 10
 	// keys, except for VMImageDesktop, where they are optional.
 	SSHAuthorizedKeys []string `json:"ssh_authorized_keys"`
+	// AcceptBrowserTerms accepts Firefox's terms of use on your behalf, so
+	// that it opens without asking. VMImageDesktop only.
+	AcceptBrowserTerms bool `json:"accept_browser_terms,omitempty"`
 }
 
 // VMConfig is a virtual machine's configuration as the API reports it.
@@ -909,8 +923,15 @@ type StaticSite struct {
 	// SPAFallback reports whether paths with no file are answered with
 	// ErrorDocument and 200, as a single-page app needs.
 	SPAFallback bool `json:"spa_fallback"`
+	// HTTP2Enabled and CompressionEnabled are how the site is delivered.
+	// HTTP2Configured is false until HTTP/2 is first switched on or off.
+	HTTP2Enabled       bool `json:"http2_enabled"`
+	HTTP2Configured    bool `json:"http2_configured"`
+	CompressionEnabled bool `json:"compression_enabled"`
 	// DefaultURL is the always-available platform URL for the site.
 	DefaultURL string `json:"default_url,omitempty"`
+	// Serving is false when the site's files aren't being served to visitors.
+	Serving bool `json:"serving"`
 	// CustomDomains are the site's own domains, oldest first. Each is served
 	// once its DNS points at DomainCNAMETarget and the site has been deployed.
 	CustomDomains []StaticSiteDomain `json:"custom_domains,omitempty"`
@@ -1066,6 +1087,9 @@ type StaticSiteDomain struct {
 	DNSZone   string    `json:"dns_zone,omitempty"`
 	DNSError  string    `json:"dns_error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// RedirectTo is another of the site's domains this one sends visitors to,
+	// keeping the path and query. Empty when the domain serves the site.
+	RedirectTo string `json:"redirect_to,omitempty"`
 	// Verification is how the workspace proves the domain is its own. The
 	// domain is not served until it is verified. Nil from an API that
 	// predates domain verification.
@@ -1115,6 +1139,13 @@ type DomainVerification struct {
 	// AutoCheckUntil is when background checks stop for a pending domain.
 	// After that only CheckDomainVerification checks it.
 	AutoCheckUntil *time.Time `json:"auto_check_until,omitempty"`
+	// Edge is the name to point the domain at, and whether it is served
+	// data-free. Nil until the domain has one.
+	Edge *DomainEdge `json:"edge,omitempty"`
+	// ACME is an optional record that has the domain's certificate issued
+	// before the domain is pointed here, so it can move without downtime. Nil
+	// for a wildcard.
+	ACME *DomainACMEDelegation `json:"acme,omitempty"`
 }
 
 // Verified reports whether the domain has been verified. A nil verification,
@@ -1150,6 +1181,12 @@ type S3Bucket struct {
 	CustomDomains []StaticSiteDomain `json:"custom_domains,omitempty"`
 	// DomainCNAMETarget is the value each custom domain's CNAME must point at.
 	DomainCNAMETarget string `json:"domain_cname_target,omitempty"`
+	// HTTP2Enabled and CompressionEnabled are how a public bucket's objects
+	// are delivered. HTTP2Configured is false until HTTP/2 is first switched
+	// on or off.
+	HTTP2Enabled       bool `json:"http2_enabled"`
+	HTTP2Configured    bool `json:"http2_configured"`
+	CompressionEnabled bool `json:"compression_enabled"`
 }
 
 // Domain returns the bucket's entry for name, or nil when it has no such
@@ -1275,12 +1312,14 @@ type IPsecGatewayInput struct {
 }
 
 // UpdateServiceInput is the request body for patching a service.
-// Set Action to what is changing: "name", "vcpus", "replicas", "memory", "image",
+// Set Action to what is changing: "name", "vcpus", "gpus", "replicas", "memory", "image",
 // "start_command", "registry_credentials", "*_probe", or "delete_*_probe".
 type UpdateServiceInput struct {
-	Action           string        `json:"action"`
-	Name             string        `json:"name,omitempty"`
-	VCPUs            uint          `json:"vcpus,omitempty"`
+	Action string `json:"action"`
+	Name   string `json:"name,omitempty"`
+	VCPUs  uint   `json:"vcpus,omitempty"`
+	// GPUs is required when Action is "gpus"; see ServicesClient.SetGPUs.
+	GPUs             *uint         `json:"gpus,omitempty"`
 	Replicas         uint          `json:"replicas,omitempty"`
 	Memory           uint          `json:"memory,omitempty"`
 	Image            string        `json:"image,omitempty"`

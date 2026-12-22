@@ -152,3 +152,34 @@ func (c *ComputerClient) command(ctx context.Context, action string, body map[st
 func (c *ComputerClient) action(ctx context.Context, action string, body map[string]any) error {
 	return c.client.post(ctx, c.path+"/"+action, body, nil)
 }
+
+// DesktopViewMode is what a desktop viewer may do.
+type DesktopViewMode string
+
+const (
+	DesktopViewOnly DesktopViewMode = "view"
+	DesktopControl  DesktopViewMode = "control"
+)
+
+// DesktopToken opens one desktop machine's screen from your own app, without
+// your API token reaching the browser.
+type DesktopToken struct {
+	Token     string          `json:"token"`
+	Mode      DesktopViewMode `json:"mode"`
+	ExpiresAt time.Time       `json:"expires_at"`
+	// URL is the WebSocket to open, token included. It speaks VNC (RFB).
+	URL string `json:"url"`
+}
+
+// CreateDesktopToken makes a short-lived token for showing the machine's
+// screen in your own app. An empty mode is DesktopViewOnly.
+func (s *ServicesClient) CreateDesktopToken(ctx context.Context, svcSlug string, mode DesktopViewMode) (*DesktopToken, error) {
+	in := struct {
+		Mode DesktopViewMode `json:"mode,omitempty"`
+	}{mode}
+	var out DesktopToken
+	if err := s.client.post(ctx, s.svcPath(svcSlug)+"/desktop/tokens", in, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

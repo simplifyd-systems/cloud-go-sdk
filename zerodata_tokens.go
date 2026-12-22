@@ -22,7 +22,7 @@ import (
 // and a required route refuses zero-rated requests without a valid token.
 const (
 	// ZeroDataTokenHeader carries the token. A "Bearer " prefix is allowed.
-	ZeroDataTokenHeader = "X-ZeroData-Token"
+	ZeroDataTokenHeader = "X-Zerodata-Token"
 	// ZeroDataTokenCookie carries the token where a header can't be set, such
 	// as page loads, images, video and websockets.
 	ZeroDataTokenCookie = "zd_token"

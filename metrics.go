@@ -31,6 +31,11 @@ type MetricPoint struct {
 	PodCount        int       `json:"pod_count"`
 	DiskUsedMiB     int       `json:"disk_used_mib"`
 	DiskCapacityMiB int       `json:"disk_capacity_mib"`
+	// GPUUtilizationPercent is the mean across the service's GPUs, and
+	// GPUMemoryUsedMiB their total. Nil for a service without GPUs, or when
+	// the reading was incomplete.
+	GPUUtilizationPercent *float64 `json:"gpu_utilization_percent,omitempty"`
+	GPUMemoryUsedMiB      *int64   `json:"gpu_memory_used_mib,omitempty"`
 }
 
 // ServiceMetrics is a service's resource samples over a range, with the

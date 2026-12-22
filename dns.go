@@ -33,9 +33,44 @@ type DNSZone struct {
 	// Nameservers are what the domain must be delegated to.
 	Nameservers []string   `json:"nameservers"`
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
-	// LastCheckedAt is when a pending zone's delegation was last looked up.
+	// LastCheckedAt is when the zone's delegation was last looked up.
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	// Delegation is where the domain pointed at that lookup.
+	Delegation DNSDelegation `json:"delegation"`
+	// ExpiresAt is when a pending zone is deleted if its domain is still not
+	// delegated here. Nil for an active zone.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+// Where a zone's domain is delegated, as DNSDelegation.State.
+const (
+	// DNSDelegationUnknown: never looked up successfully.
+	DNSDelegationUnknown = "unknown"
+	// DNSDelegationOurs: to the zone's Nameservers only.
+	DNSDelegationOurs = "ours"
+	// DNSDelegationPartial: to some of them and to others, so some visitors
+	// get answers from elsewhere.
+	DNSDelegationPartial = "partial"
+	// DNSDelegationElsewhere: to none of them.
+	DNSDelegationElsewhere = "elsewhere"
+	// DNSDelegationUnregistered: nowhere, usually because the domain is not
+	// registered.
+	DNSDelegationUnregistered = "unregistered"
+)
+
+// DNSDelegation is where a zone's domain is delegated.
+type DNSDelegation struct {
+	// State is one of the DNSDelegation values.
+	State string `json:"state"`
+	// Nameservers are the ones found at the last successful lookup.
+	Nameservers []string `json:"nameservers"`
+	// LookupFailed is set when the latest lookup failed; State and
+	// Nameservers are then from an earlier one.
+	LookupFailed bool `json:"lookup_failed,omitempty"`
+	// LostAt is when an active zone was first seen delegated elsewhere. A zone
+	// that stays so for 30 days is removed.
+	LostAt *time.Time `json:"lost_at,omitempty"`
 }
 
 // DNSZoneList is a workspace's zones and the nameservers they are served by.
@@ -180,4 +215,40 @@ func (d *DNSClient) UpdateRecord(ctx context.Context, zoneSlug, recordSlug strin
 // DeleteRecord removes a record from a zone.
 func (d *DNSClient) DeleteRecord(ctx context.Context, zoneSlug, recordSlug string) error {
 	return d.client.delete(ctx, d.zones()+"/"+zoneSlug+"/records/"+recordSlug, nil)
+}
+
+// DNSZoneImport is what importing a zone file did or, on a dry run, would do.
+type DNSZoneImport struct {
+	DryRun bool `json:"dry_run"`
+	// Added are the records added, in the file's order.
+	Added []DNSZoneImportEntry `json:"added"`
+	// Skipped are the records left out, each with a Note saying why.
+	Skipped []DNSZoneImportEntry `json:"skipped"`
+}
+
+// DNSZoneImportEntry is one record of an imported zone file.
+type DNSZoneImportEntry struct {
+	Name     string  `json:"name"`
+	Type     string  `json:"type"`
+	TTL      uint32  `json:"ttl"`
+	Value    string  `json:"value"`
+	Priority *uint16 `json:"priority,omitempty"`
+	// Note is why a record was skipped, or what was changed to add it.
+	Note string `json:"note,omitempty"`
+}
+
+// ImportZoneFile adds the records of a BIND zone file, of at most 1 MiB, to a
+// zone. With dryRun it changes nothing and reports what it would do.
+func (d *DNSClient) ImportZoneFile(ctx context.Context, zoneSlug, zoneFile string, dryRun bool) (*DNSZoneImport, error) {
+	in := struct {
+		ZoneFile string `json:"zone_file"`
+		DryRun   bool   `json:"dry_run"`
+	}{zoneFile, dryRun}
+	var out struct {
+		Import DNSZoneImport `json:"import"`
+	}
+	if err := d.client.post(ctx, d.zones()+"/"+zoneSlug+"/import", in, &out); err != nil {
+		return nil, err
+	}
+	return &out.Import, nil
 }
